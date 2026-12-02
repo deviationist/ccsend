@@ -348,6 +348,73 @@ class Remote(unittest.TestCase):
         for s in out["sessions"]:
             self.assertIn(s["kind"], ("claude", "shell"))
             self.assertTrue(os.path.isabs(s["cwd"]))
+            self.assertIsInstance(s["title"], str)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "discover needs /proc")
+    def test_discover_title(self):
+        fake = os.path.join(self.home, "claude")
+        shutil.copy(os.path.realpath(sys.executable), fake)
+        env = dict(os.environ, HOME=self.home)
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        proc = subprocess.Popen([fake, "-c", "import time; time.sleep(60)"], cwd=self.home, env=env)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        pid = proc.pid
+        for _ in range(50):
+            with open("/proc/%d/comm" % pid) as f:
+                if f.read().strip() == "claude":
+                    break
+            time.sleep(0.1)
+        with open("/proc/%d/stat" % pid) as f:
+            start = f.read().rsplit(")", 1)[1].split()[19]
+        cfg = self.p(".claude")
+        os.makedirs(os.path.join(cfg, "sessions"))
+        os.makedirs(os.path.join(cfg, "projects", "-home-x"))
+        sid = "be322e83-8426-44b6-a85e-f36592c008f5"
+        transcript = os.path.join(cfg, "projects", "-home-x", sid + ".jsonl")
+
+        def record(**over):
+            rec = dict(pid=pid, sessionId=sid, cwd=self.home, procStart=start, name="x-1f", nameSource="derived")
+            rec.update(over)
+            with open(os.path.join(cfg, "sessions", "%d.json" % pid), "w") as f:
+                json.dump(rec, f)
+
+        def lines(*recs):
+            with open(transcript, "w") as f:
+                for r in recs:
+                    f.write((r if isinstance(r, str) else json.dumps(r, separators=(",", ":"))) + "\n")
+
+        def title():
+            out = self.run_remote({"cmd": "discover"})
+            mine = [s for s in out["sessions"] if s["pid"] == pid]
+            self.assertEqual(len(mine), 1, out)
+            return mine[0]["title"]
+
+        ai = lambda t: {"type": "ai-title", "aiTitle": t, "sessionId": sid}
+        record()
+        lines({"type": "user", "message": "hi"}, ai("First"), {"type": "assistant"}, ai("BPM fix"))
+        self.assertEqual(title(), "BPM fix")  # the last ai-title
+        lines({"type": "custom-title", "customTitle": "Mine", "sessionId": sid}, ai("BPM fix"))
+        self.assertEqual(title(), "Mine")  # /rename beats a later generated title
+        lines({"type": "summary", "summary": "Old"})
+        self.assertEqual(title(), "Old")
+        # Mentions of the marker inside a string, or in a nested object, are not title records.
+        lines({"type": "user", "message": '"type":"ai-title","aiTitle":"Fake"'},
+              {"type": "assistant", "content": [{"type": "ai-title", "aiTitle": "Nested"}]}, "not json")
+        self.assertEqual(title(), "")
+        # Control characters, bidi overrides and runs of whitespace are flattened, length capped.
+        lines(ai("a\n\tb\x1b[2J‮c  " + "z" * 300))
+        t = title()
+        self.assertTrue(t.startswith("a b [2J c z"), repr(t))
+        self.assertEqual(len(t), 200)
+        # A stale record (another process's start time, or another pid) gives no title.
+        lines(ai("BPM fix"))
+        record(procStart="1")
+        self.assertEqual(title(), "")
+        record(pid=pid + 1)
+        self.assertEqual(title(), "")
+        record(sessionId="../../x")
+        self.assertEqual(title(), "")
 
 
 if __name__ == "__main__":

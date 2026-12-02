@@ -125,9 +125,14 @@ supply chain empty.
 ### Remote commands (`server/remote.py`)
 All arguments arrive as one base64 JSON object. Output is JSON lines.
 
-- `discover {}` → per session `{kind: "claude"|"shell", cwd, tmux, started}`.
+- `discover {}` → per session `{kind: "claude"|"shell", cwd, tmux, title, started}`.
   Claude: processes named `claude` owned by the user, cwd from `/proc`, tmux
-  session from `TMUX_PANE`. Shell: interactive SSH login shells (session
+  session from `TMUX_PANE`. Title: the name `claude --resume` shows. The
+  session record `<config dir>/sessions/<pid>.json` counts only when its
+  `procStart` is this process's start time (records outlive crashes, pids are
+  reused); its `sessionId` names the transcript, whose last `custom-title`
+  (`/rename`) wins over the last `ai-title`, then `summary`. At most the last
+  64 MiB of a transcript are read. Shell: interactive SSH login shells (session
   leader, has a tty and `SSH_CONNECTION`), cwd of the foreground process;
   shells whose foreground is Claude or a tmux client are skipped (covered by
   the Claude entries).
@@ -247,6 +252,7 @@ Validation:
 │ Destination                                                   │
 │  (•) Claude   ~/code/myapp     tmux cc-myapp · 13:08  │
 │  ( ) Claude   ~/code/webapp         tmux cc-webapp · 13:16      │
+│               Fix the login redirect                          │
 │  ( ) Shell    ~                    ssh session · 09:41        │
 │  ( ) Default  ~/inbox                                         │
 │  ( ) Path     [~/code/myapp/we|          ] ⇥ completes    │

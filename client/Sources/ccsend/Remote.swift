@@ -76,6 +76,8 @@ enum Remote {
         let pid: Int
         let sshPort: Int       // client port of the SSH connection Claude is in the foreground of, else 0
         let started: Date
+        var title = ""         // Claude's session title (as `claude --resume` shows it), else ""
+        // Not the title: it changes as the session goes on, and the selection must not.
         var id: String { "\(kind.rawValue):\(cwd):\(tmux):\(started.timeIntervalSince1970)" }
     }
 
@@ -98,7 +100,8 @@ enum Remote {
             if pane.range(of: "^%[0-9]{1,6}$", options: .regularExpression) == nil { pane = "" }
             let port = s["ssh_port"] as? Int ?? 0
             sessions.append(Session(kind: k, cwd: cwd, tmux: tmux, pane: pane, pid: s["pid"] as? Int ?? 0,
-                                    sshPort: (1..<65536).contains(port) ? port : 0, started: started))
+                                    sshPort: (1..<65536).contains(port) ? port : 0, started: started,
+                                    title: k == .claude ? Display.title(s["title"] as? String ?? "") : ""))
         }
         return Discovery(home: home, sessions: sessions)
     }
@@ -278,6 +281,13 @@ enum Display {
 
     static func clean(_ s: String) -> String {
         String(String.UnicodeScalarView(s.unicodeScalars.map { isUnsafe($0) ? "?" : $0 }))
+    }
+
+    /// A session title from the host: one line, cleaned, at most 120 characters.
+    static func title(_ s: String) -> String {
+        let flat = String(String.UnicodeScalarView(s.unicodeScalars.map { isUnsafe($0) ? " " : $0 }))
+        let one = flat.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return one.count <= 120 ? one : String(one.prefix(119)) + "…"
     }
 
     /// Sentence case for the window: capitalise the first letter of the message,

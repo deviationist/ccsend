@@ -16,7 +16,8 @@ The client keeps the authoritative log; this one is for cross-checking.
 
 Requests
     {"cmd": "discover"}
-        Claude Code sessions and interactive SSH shells with their working dirs.
+        Claude Code sessions and interactive SSH shells with their working dirs,
+        and each Claude session's title (as `claude --resume` shows it).
     {"cmd": "resolve", "path": P, "roots": [R...]}
         Resolve a destination (~ expanded, realpath) and check it is inside a root.
     {"cmd": "list", "dir": D, "prefix": X, "roots": [R...]}
@@ -57,6 +58,7 @@ Requests
 discover is Linux only (/proc). Python 3.8+.
 """
 import base64
+import glob
 import json
 import os
 import re
@@ -187,6 +189,80 @@ def ssh_client_port(pid, f):
         return 0
 
 
+# Title records in a Claude Code transcript, most deliberate first. Claude Code
+# appends them again as the session goes on, so the last of a kind is current.
+TITLE_KINDS = (("custom-title", "customTitle"),  # /rename
+               ("ai-title", "aiTitle"),          # generated, the usual case
+               ("summary", "summary"))           # what older versions wrote
+TITLE_SCAN = 64 << 20  # bytes read from the end of a transcript, at most
+TITLE_MAX = 200
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+UNSAFE_RE = re.compile("[\x00-\x1f\x7f-\x9f‎‏‪-‮⁦-⁩]")
+
+
+def transcript_title(path):
+    """The name `claude --resume` shows for a transcript: the last custom-title,
+    else the last ai-title, else the last summary. "" when there is none.
+
+    A record counts only when its top-level "type" is the kind: a transcript
+    that merely mentions the marker inside a string has its quotes escaped and
+    never matches, and a nested object that does is rejected after parsing.
+    """
+    markers = [(('"type":"%s"' % kind).encode(), kind, key) for kind, key in TITLE_KINDS]
+    found = {}
+    try:
+        with open(path, "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            if size > TITLE_SCAN:
+                f.seek(size - TITLE_SCAN)
+                f.readline()  # the partial line the seek landed in
+            for line in f:
+                for marker, kind, key in markers:
+                    if marker not in line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        break
+                    if isinstance(rec, dict) and rec.get("type") == kind and isinstance(rec.get(key), str):
+                        found[kind] = rec[key]
+                    break
+    except OSError:
+        return ""
+    for kind, _ in TITLE_KINDS:
+        title = " ".join(UNSAFE_RE.sub(" ", found.get(kind, "")).split())
+        if title:
+            return title[:TITLE_MAX]
+    return ""
+
+
+def claude_title(pid, env, start):
+    """Title of the Claude Code session running as pid, or "".
+
+    Claude Code keeps one record per running session in
+    <config dir>/sessions/<pid>.json (pid, sessionId, procStart, ...). A crash
+    leaves records behind and pids get reused, so a record counts only when its
+    procStart is this process's start time (field 22 of /proc/<pid>/stat).
+    The transcript is <config dir>/projects/<dir>/<sessionId>.jsonl.
+    """
+    cfg = env.get(b"CLAUDE_CONFIG_DIR", b"").decode("utf-8", "replace")
+    if not os.path.isabs(cfg):
+        cfg = os.path.join(HOME, ".claude")
+    try:
+        with open(os.path.join(cfg, "sessions", "%s.json" % pid), "rb") as f:
+            rec = json.loads(f.read(1 << 16))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(rec, dict) or rec.get("pid") != int(pid) or str(rec.get("procStart")) != start:
+        return ""
+    sid = rec.get("sessionId")
+    if not isinstance(sid, str) or not SESSION_ID_RE.match(sid):
+        return ""
+    for path in glob.glob(os.path.join(glob.escape(cfg), "projects", "*", sid + ".jsonl")):
+        return transcript_title(path)
+    return ""
+
+
 def discover(req):
     if not os.path.isdir("/proc/self"):
         raise Refused("session discovery needs Linux /proc")
@@ -203,6 +279,7 @@ def discover(req):
             sessions.append({"kind": "claude", "cwd": os.readlink("/proc/%s/cwd" % pid),
                              "tmux": tmux_session(env), "pane": pane, "pid": int(pid),
                              "ssh_port": 0 if pane else ssh_client_port(pid, f),
+                             "title": claude_title(pid, env, f[19]),
                              "started": int(boot + int(f[19]) / hz)})
             claude_ttys.add(f[4])
         except (OSError, IndexError, ValueError):
@@ -219,7 +296,7 @@ def discover(req):
             if proc_read(fg, "comm").strip().startswith("tmux"):
                 continue  # Claude inside tmux is listed from its own process
             sessions.append({"kind": "shell", "cwd": os.readlink("/proc/%s/cwd" % fg),
-                             "tmux": "", "pane": "", "pid": int(pid), "ssh_port": 0,
+                             "tmux": "", "pane": "", "pid": int(pid), "ssh_port": 0, "title": "",
                              "started": int(boot + int(f[19]) / hz)})
         except (OSError, IndexError, ValueError):
             continue

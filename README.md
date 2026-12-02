@@ -18,8 +18,9 @@ nothing listens on the Mac, and the host holds no credential.
 
    <img src="assets/finder-quick-actions.png" width="430" alt="Finder's right-click menu on Acme-6.zip with the Quick Actions submenu open, showing Send to devbox">
 
-2. A window lists the host's Claude Code sessions and SSH shells (refreshed
-   every 15 s), plus the default location and a path field.
+2. A window lists the host's Claude Code sessions, each with its title as
+   `claude --resume` shows it, and SSH shells (refreshed every 15 s), plus the
+   default location and a path field.
    With `guess_destination` on, a name like `Acme-6.zip` preselects a session
    working in a folder named `acme` (any case, `-`/`_` ignored), or else a
    folder the host finds with that name under `allowed_roots` (up to 4 levels

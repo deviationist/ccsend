@@ -150,11 +150,19 @@ struct SendView: View {
                 switch d.kind {
                 case .session(let s):
                     Text(verbatim: s.kind == .claude ? "Claude" : "Shell").frame(width: 56, alignment: .leading).bold()
-                    Text(verbatim: model.tilde(s.cwd)).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Text(verbatim: [s.tmux.isEmpty ? (s.kind == .shell ? "SSH session" : "") : "tmux \(s.tmux)", stamp(s.started)]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(verbatim: model.tilde(s.cwd)).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(verbatim: [s.tmux.isEmpty ? (s.kind == .shell ? "SSH session" : "") : "tmux \(s.tmux)", stamp(s.started)]
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !s.title.isEmpty {
+                            Text(verbatim: s.title).font(.callout).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.tail)
+                        }
+                    }
                 case .defaultLocation:
                     Text(verbatim: "Default").frame(width: 56, alignment: .leading).bold()
                     Text(verbatim: model.host.defaultLocation)

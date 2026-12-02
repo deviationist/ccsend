@@ -175,7 +175,8 @@ func chooseDestination(config: Config, host: HostConfig, ssh: SSH, files: [Strin
     enum Choice { case session(Remote.Session), folder(String), defaultLocation, typePath }
     var choices: [(Choice, TermPicker.Item)] = []
     func sessionItem(_ s: Remote.Session, guessed: Bool) -> TermPicker.Item {
-        let where_ = [s.tmux.isEmpty ? (s.kind == .shell ? "SSH session" : "") : "tmux \(s.tmux)", stamp(s.started),
+        let title = s.title.count <= 60 ? s.title : String(s.title.prefix(59)) + "…"
+        let where_ = [title, s.tmux.isEmpty ? (s.kind == .shell ? "SSH session" : "") : "tmux \(s.tmux)", stamp(s.started),
                       guessed ? "guessed from the file name" : ""].filter { !$0.isEmpty }
         return .init(label: s.kind.rawValue.padding(toLength: 8, withPad: " ", startingAt: 0) + tilde(s.cwd),
                      detail: where_.joined(separator: " · "))
@@ -260,7 +261,8 @@ func cmdSessions(_ name: String) throws {
     if d.sessions.isEmpty { print("no sessions on \(host.label)") }
     for s in d.sessions {
         let extra = s.tmux.isEmpty ? "" : "  (tmux \(s.tmux))"
-        print("\(s.kind.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(Display.tilde(s.cwd, home: d.home))\(extra)  since \(stamp(s.started))")
+        let title = s.title.isEmpty ? "" : "  \(s.title)"
+        print("\(s.kind.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(Display.tilde(s.cwd, home: d.home))\(extra)  since \(stamp(s.started))\(title)")
     }
 }
 

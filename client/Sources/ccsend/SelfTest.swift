@@ -83,6 +83,10 @@ enum SelfTest {
         expect(Guess.session(ss, home: "/h/a", words: ["acme"]) == ss[2], "session: Claude before shell, newest first")
         expect(Guess.session(ss, home: "/h/a", words: ["nope"]) == nil, "session: none")
 
+        // Session titles from the host: one line, no control or bidi characters, capped.
+        expect(Display.title("  BPM\n\tfix\u{1b}[2J\u{202e}x  ") == "BPM fix [2J x", "title flattened and cleaned")
+        expect(Display.title(String(repeating: "z", count: 300)).count == 120, "title capped")
+
         // Terminal picker: host text can't fake the index field or reach the terminal raw.
         let pl = TermPicker.lines([.init(label: "claude  ~/x", detail: "tmux a"), .init(label: "7\tevil\u{1b}[2J", detail: "")])
         expect(pl[0].hasPrefix("0\tclaude  ~/x") && pl[1].hasPrefix("1\t7?evil?[2J"), "picker lines cleaned")
